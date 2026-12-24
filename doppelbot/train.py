@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from . import config
-from .prompts import read_conversation_system_prompt
+from .prompts import conversation_window, read_conversation_system_prompt
 
 
 def load_tokenizer():
@@ -115,6 +115,9 @@ def write_metadata(output_dir: Path, train_file: Path, conversation: bool, label
         found = read_conversation_system_prompt(first["messages"][0]["content"])
         if found:
             meta["lang"], meta["speakers"] = found[0], list(found[1])
+            window = conversation_window(first["messages"][1]["content"], found[1])
+            if window:  # doppelbot-web and doppelbot-converse show the model this many turns
+                meta["window"] = window
     (output_dir / "doppelbot.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 

@@ -32,7 +32,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .. import config
-from ..prompts import conversation_messages, load_persona, persona_prompt
+from ..prompts import conversation_messages, load_persona, persona_prompt, split_turn
+from .chats import MAX_UPLOAD_BYTES, ChatError, ChatLibrary, DemoChatLibrary
 from .training import DemoTrainer, Trainer, TrainingError
 
 STATIC_DIR = (Path(__file__).parent / "static").resolve()
@@ -58,6 +59,7 @@ class ModelSpec:
     speakers: list[str] | None = None
     lang: str = "pt"              # language of the conversation-mode prompt it was trained with
     categories: list[str] | None = None  # reply mode: the personas it was trained on (None: all)
+    context: int = config.CONVERSATION_WINDOW  # conversation mode: how many recent turns it sees
     folder: str = ""              # adapters folder name, so the page can find the model a run made
     path: str | None = None
 
@@ -100,7 +102,7 @@ def read_metadata(path: Path) -> dict:
         return {}
 
 
-def find_adapters(extra: list[Path], speakers: list[str] | None) -> list[ModelSpec]:
+def find_adapters(extra: list[Path], speakers: list[str] | None, context: int | None = None) -> list[ModelSpec]:
     """Adapters given with --adapters, then every adapters folder under outputs/ (checkpoints excluded)."""
     found = []
     if config.OUTPUTS_DIR.is_dir():
@@ -123,6 +125,8 @@ def find_adapters(extra: list[Path], speakers: list[str] | None) -> list[ModelSp
         if mode == "conversation":
             spec.speakers = meta.get("speakers") or speakers
             spec.lang = meta.get("lang", "pt")
+            # As many turns as it saw in training: more is input it never learned to read.
+            spec.context = context or meta.get("window") or config.CONVERSATION_WINDOW
             if not spec.speakers:
                 print(f"Skipping {path}: conversation adapters need --speakers A B (no {METADATA_FILE} found).")
                 continue
@@ -222,7 +226,7 @@ class DemoBackend:
 
     def generate(self, spec: ModelSpec, messages: list[dict], max_new_tokens: int, **sampling) -> str:
         time.sleep(random.uniform(0.6, 1.6))
-        count = 1 if spec.mode == "conversation" else random.choice([1, 1, 2, 3])
+        count = random.choice([1, 1, 2, 3])
         return "\n".join(random.sample(DEMO_LINES, count))
 
 
@@ -236,11 +240,14 @@ class Doppelbot:
         self.extra_demo_models: list[ModelSpec] = []  # made by demo training runs
         if args.demo:
             self.backend = None
-            self.trainer = DemoTrainer(on_finished=self._demo_trained)
+            self.chats = DemoChatLibrary(categories, on_change=self._demo_chats_changed)
+            self.trainer = DemoTrainer(on_finished=self._demo_trained, chats=self.chats)
         else:
             self.backend = ModelBackend()
             self.trainer = Trainer(release_gpu=self.backend.unload, on_finished=lambda job: self.refresh_models())
             self.backend.blocked = self.trainer.busy
+            self.chats = ChatLibrary(config.RAW_CHATS_DIR, config.REMOVED_CHATS_DIR, args.name,
+                                     blocked=self.trainer.preparing, on_change=self._chats_changed)
         self.refresh_models()
 
     def refresh_models(self) -> None:
@@ -249,10 +256,10 @@ class Doppelbot:
             models = [
                 ModelSpec(id="demo-reply", kind="demo", mode="reply"),
                 ModelSpec(id="demo-conversation", kind="demo", mode="conversation",
-                          speakers=args.speakers or ["A", "B"]),
+                          speakers=args.speakers or ["A", "B"], context=args.context or config.CONVERSATION_WINDOW),
             ]
         else:
-            models = find_adapters(args.adapters, args.speakers)
+            models = find_adapters(args.adapters, args.speakers, args.context)
             models.append(ModelSpec(id="base", kind="base", mode="reply"))  # plain Llama 3 + persona, to compare
             if not any(spec.mode == "conversation" for spec in models):
                 # Until a conversation model is trained, the mode can still be tried with canned replies.
@@ -267,6 +274,16 @@ class Doppelbot:
         self.extra_demo_models.append(spec)
         self.refresh_models()
 
+    def _chats_changed(self) -> None:
+        """A chat was added, moved or removed: new categories become personas, the form lists them."""
+        self.trainer.chats_changed()
+        if not self.args.categories:
+            self.categories = find_categories(None, self.categories)
+
+    def _demo_chats_changed(self, names: list[str]) -> None:
+        if not self.args.categories and names:
+            self.categories = names
+
     def backend_for(self, spec: ModelSpec):
         return self.demo_backend if spec.kind == "demo" else self.backend
 
@@ -277,7 +294,6 @@ class Doppelbot:
             "model_error": self.backend.error if self.backend else None,
             "bot_name": self.args.name,
             "characters": self.categories,
-            "context": self.args.context,
             "start_mode": "conversation" if self.args.conversation else "reply",
             "models": [spec.public() for spec in self.models.values()],
             "training": self.trainer.status(),
@@ -292,19 +308,17 @@ class Doppelbot:
         text = self.backend_for(spec).generate(spec, messages, self.args.max_new_tokens)
         return [line.strip() for line in text.split("\n") if line.strip()]
 
-    def next_turn(self, spec: ModelSpec, history: list[dict], bot_speaker: str) -> str:
-        """Conversation mode: the next turn, spoken by `bot_speaker`."""
+    def next_turn(self, spec: ModelSpec, history: list[dict], speaker: str) -> list[str]:
+        """Conversation mode: the next turn, spoken by `speaker`, one entry per message.
+
+        `history` holds whole turns: consecutive messages by one speaker joined by newlines.
+        """
         speakers = tuple(spec.speakers)
-        turns = [f"{turn['speaker']}: {turn['text']}" for turn in history][-self.args.context:]
+        turns = [f"{turn['speaker']}: {turn['text']}" for turn in history][-spec.context:]
         text = self.backend_for(spec).generate(
             spec, conversation_messages(turns, speakers, spec.lang), self.args.max_new_tokens, **config.CONVERSATION_GENERATION
         )
-        text = text.split("\n")[0].strip()  # one turn, like doppelbot.converse
-        for speaker in speakers:  # the model writes "Name: text"
-            if text.startswith(f"{speaker}:"):
-                text = text[len(speaker) + 1:].strip()
-                break
-        return text
+        return split_turn(text, speakers)[1]
 
 
 class BadRequest(Exception):
@@ -344,6 +358,8 @@ def make_handler(bot: Doppelbot, port: int):
                 return self._json(HTTPStatus.OK, bot.info())
             if path == "/api/train/options":
                 return self._json(HTTPStatus.OK, bot.trainer.options())
+            if path == "/api/chats":
+                return self._json(HTTPStatus.OK, bot.chats.listing())
             file = (STATIC_DIR / ("index.html" if path == "/" else path.lstrip("/"))).resolve()
             if not file.is_relative_to(STATIC_DIR) or not file.is_file() or file.suffix not in CONTENT_TYPES:
                 return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
@@ -356,7 +372,8 @@ def make_handler(bot: Doppelbot, port: int):
             if not self.headers.get("Content-Type", "").startswith("application/json"):
                 return self._json(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, {"error": "expected application/json"})
             length = int(self.headers.get("Content-Length") or 0)
-            if length > MAX_BODY_BYTES:
+            uploads = self.path.split("?", 1)[0] in ("/api/chats/check", "/api/chats/add")
+            if length > (MAX_UPLOAD_BYTES * 4 // 3 + 4096 if uploads else MAX_BODY_BYTES):
                 return self._json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "request too large"})
             try:
                 data = json.loads(self.rfile.read(length) or b"{}")
@@ -374,6 +391,14 @@ def make_handler(bot: Doppelbot, port: int):
                 elif path == "/api/train/start":
                     bot.trainer.start(data)
                     result = bot.trainer.status()
+                elif path == "/api/chats/check":
+                    result = bot.chats.check(data.get("file"), data.get("data"))
+                elif path == "/api/chats/add":
+                    result = bot.chats.add(data.get("file"), data.get("data"), data.get("category"))
+                elif path == "/api/chats/move":
+                    result = bot.chats.move(data.get("path"), data.get("category"))
+                elif path == "/api/chats/remove":
+                    result = bot.chats.remove(data.get("path"))
                 elif path == "/api/train/stop":
                     bot.trainer.stop()
                     result = bot.trainer.status()
@@ -382,13 +407,18 @@ def make_handler(bot: Doppelbot, port: int):
                     result = {"lines": bot.reply(spec, self._category(data), self._message(data.get("message")))}
                 elif path == "/api/next":
                     spec = self._model(data, "conversation")
-                    result = {"text": bot.next_turn(spec, *self._next_args(spec, data))}
+                    history, speaker = self._next_args(spec, data)
+                    result = {"speaker": speaker, "lines": bot.next_turn(spec, history, speaker)}
                 else:
                     return self._json(HTTPStatus.NOT_FOUND, {"error": "unknown endpoint"})
             except (BadRequest, json.JSONDecodeError) as error:
                 return self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
             except GpuBusy:
                 return self._json(HTTPStatus.CONFLICT, {"error": "the GPU is training", "code": "training"})
+            except ChatError as error:  # the page shows these in its own words
+                code, _, detail = str(error).partition(":")
+                status = HTTPStatus.CONFLICT if code == "preparing" else HTTPStatus.BAD_REQUEST
+                return self._json(status, {"error": str(error), "code": code, "detail": detail})
             except TrainingError as error:  # the page shows these in its own words
                 code, _, detail = str(error).partition(":")
                 return self._json(HTTPStatus.CONFLICT, {"error": str(error), "code": code, "detail": detail})
@@ -425,11 +455,15 @@ def make_handler(bot: Doppelbot, port: int):
             if not isinstance(history, list) or not history:
                 raise BadRequest("history must be a non-empty list")
             turns = []
-            for turn in history[-bot.args.context:]:
+            for turn in history[-100:]:
                 if not isinstance(turn, dict) or turn.get("speaker") not in spec.speakers:
                     raise BadRequest("each turn needs a known speaker")
-                turns.append({"speaker": turn["speaker"], "text": self._message(turn.get("text"))})
-            return turns, speaker
+                text = self._message(turn.get("text"))
+                if turns and turns[-1]["speaker"] == turn["speaker"]:  # messages in a row are one turn
+                    turns[-1]["text"] += "\n" + text
+                else:
+                    turns.append({"speaker": turn["speaker"], "text": text})
+            return turns[-spec.context:], speaker
 
     return Handler
 
@@ -442,7 +476,8 @@ def main() -> None:
     parser.add_argument("--conversation", action="store_true", help="open in conversation mode")
     parser.add_argument("--speakers", nargs=2, metavar=("A", "B"),
                         help="speaker labels for conversation adapters that have no doppelbot.json")
-    parser.add_argument("--context", type=int, default=10, help="conversation mode: how many recent turns it sees")
+    parser.add_argument("--context", type=int,
+                        help="conversation mode: how many recent turns it sees (default: as many as in training)")
     parser.add_argument("--categories", nargs="+", help="reply mode: contacts to offer (default: folders in data/raw)")
     parser.add_argument("--name", default="Doppelbot", help="the bot's name in reply mode")
     parser.add_argument("--persona", type=Path, default=config.PERSONA_FILE)

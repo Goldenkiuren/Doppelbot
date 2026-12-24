@@ -55,6 +55,40 @@ def conversation_messages(history: list[str], speakers: tuple[str, str], lang: s
     ]
 
 
+def split_turn(text: str, speakers: tuple[str, str] | list[str], max_lines: int = 8) -> tuple[str | None, list[str]]:
+    """One generated turn: who it says is speaking (None if no 'Name:' prefix) and its lines.
+
+    A turn can be several messages in a row, one per line, as in training, where messages
+    one person sent close together were merged into one turn. The turn ends where a line
+    starts with the other speaker's name.
+    """
+    speaker, lines = None, []
+    for i, line in enumerate(text.strip().split("\n")):
+        line = line.strip()
+        named = next((s for s in speakers if line.startswith(f"{s}:")), None)
+        if named:
+            if i == 0:
+                speaker = named
+            elif named != speaker:
+                break
+            line = line[len(named) + 1:].strip()
+        if line:
+            lines.append(line)
+        if len(lines) == max_lines:
+            break
+    return speaker, lines
+
+
+def conversation_window(user_text: str, speakers: tuple[str, str] | list[str]) -> int | None:
+    """How many earlier turns a conversation-mode training example shows the model."""
+    for _, user in CONVERSATION_PROMPTS.values():
+        head, tail = user.split("{history}")
+        if user_text.startswith(head) and user_text.endswith(tail):
+            history = user_text[len(head):len(user_text) - len(tail)]
+            return sum(1 for line in history.split("\n") if any(line.startswith(f"{s}:") for s in speakers))
+    return None
+
+
 def read_conversation_system_prompt(text: str) -> tuple[str, tuple[str, str]] | None:
     """The language and the two speaker labels of a conversation-mode system prompt, or None."""
     for lang, (system, _) in CONVERSATION_PROMPTS.items():

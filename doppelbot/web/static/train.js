@@ -254,6 +254,7 @@ function lossChart(job) {
   canvas.addEventListener("mousemove", (event) => {
     const box = canvas.getBoundingClientRect();
     const x = event.clientX - box.left;
+    if (!canvas.geometry) draw(); // rebuilt by a status update and not drawn yet
     const { scaleX } = canvas.geometry;
     let best = 0;
     job.losses.forEach(([step], i) => {

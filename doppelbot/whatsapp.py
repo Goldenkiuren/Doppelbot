@@ -10,6 +10,7 @@ The date order (day or month first) is worked out once per file: from a day abov
 there is one, otherwise day first unless the times use AM/PM (the US layout).
 """
 
+import io
 import re
 import zipfile
 from collections import Counter
@@ -30,6 +31,8 @@ HEADER_RE = re.compile(
     r"(?: ?([AaPp])\.? ?[Mm]\.?)?(?(1)\] | - )"
 )
 AUTHOR_RE = re.compile(r"([^:\n]+): ?(.*)", re.DOTALL)
+
+MAX_CHAT_BYTES = 200 * 1024 * 1024  # a chat file inside a .zip, uncompressed
 
 # File names WhatsApp gives exports; the rest of the name is the chat's name.
 EXPORT_PREFIXES = ("Conversa do WhatsApp com ", "WhatsApp Chat with ", "WhatsApp Chat - ")
@@ -92,14 +95,21 @@ def normalize(text: str) -> str:
 def read_export(path: str | Path) -> str:
     """The text of an export: a .txt, or the chat file inside WhatsApp's .zip."""
     path = Path(path)
-    if path.suffix.lower() != ".zip":
-        return path.read_text(encoding="utf-8-sig")
-    with zipfile.ZipFile(path) as archive:
+    return export_text(path.name, path.read_bytes())
+
+
+def export_text(name: str, data: bytes) -> str:
+    """Like read_export, for an export's bytes (an upload): `name` says whether it is a .zip."""
+    if Path(name).suffix.lower() != ".zip":
+        return data.decode("utf-8-sig")
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
         names = [n for n in archive.namelist()
                  if n.lower().endswith(".txt") and not n.startswith("__MACOSX/") and "/._" not in f"/{n}"]
         chat = next((n for n in names if Path(n).name == "_chat.txt"), names[0] if len(names) == 1 else None)
         if chat is None:
-            raise ValueError(f"{path}: no chat .txt found inside the zip")
+            raise ValueError(f"{name}: no chat .txt found inside the zip")
+        if archive.getinfo(chat).file_size > MAX_CHAT_BYTES:
+            raise ValueError(f"{name}: the chat inside the zip is too large")
         return archive.read(chat).decode("utf-8-sig")
 
 

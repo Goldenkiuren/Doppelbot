@@ -1,5 +1,6 @@
 import { drawIcon, drawPixelText, drawSprite, makeCharacter, makeTail, makeWallpaper } from "./pixels.js";
 import { getLang, locale, setLang, t, translatePage } from "./i18n.js";
+import { initChats, openChats, renderChats } from "./chats.js";
 import { initTraining, openTraining, renderTraining, stripText } from "./train.js";
 
 const $ = (id) => document.getElementById(id);
@@ -153,6 +154,7 @@ function renderTrainButton() {
   $("train-strip").hidden = !strip;
   $("train-strip-fill").style.width = `${strip?.pct ?? 0}%`;
   $("train-button").classList.toggle("active", state.view === "train");
+  $("chats-button").classList.toggle("active", state.view === "chats");
   $("train-button").classList.toggle("running", Boolean(strip));
 }
 
@@ -180,7 +182,7 @@ function chatItem(chat) {
     preview.classList.add("typing");
     preview.textContent = `${t("typing")}...`;
   } else if (last) {
-    preview.textContent = (last.from === "you" ? "\u2713\u2713 " : "") + last.text;
+    preview.textContent = (last.from === "you" && !last.auto ? "\u2713\u2713 " : "") + last.text;
   } else {
     preview.textContent = chat.mode === "reply"
       ? t("replyPreview", { bot: chat.partner })
@@ -223,6 +225,20 @@ function openTrainPane() {
   openTraining(state.info.training);
 }
 
+function openChatsPane() {
+  saveDraft();
+  state.view = "chats";
+  renderSidebar();
+  renderPane();
+  openChats();
+}
+
+// After a chat is added, moved or removed: new categories are new personas.
+async function chatsChanged() {
+  await poll();
+  renderSidebar();
+}
+
 function saveDraft() {
   const chat = activeChat();
   if (chat) chat.draft = $("message-input").value;
@@ -231,10 +247,12 @@ function saveDraft() {
 function renderPane() {
   const chat = activeChat();
   const training = state.view === "train";
-  $("shell").classList.toggle("chat-open", Boolean(chat) || training);
-  $("chat-empty").hidden = Boolean(chat) || training;
+  const chats = state.view === "chats";
+  $("shell").classList.toggle("chat-open", Boolean(chat) || training || chats);
+  $("chat-empty").hidden = Boolean(chat) || training || chats;
   $("chat-pane").hidden = !chat;
   $("train-pane").hidden = !training;
+  $("chats-pane").hidden = !chats;
   if (!chat) return clearTimeout(blinkTimer);
 
   blinkingAvatar($("partner-avatar"), sprite(chat.partner, chat.partnerIsBot), 3);
@@ -243,14 +261,15 @@ function renderPane() {
   $("you-name").textContent = chat.you;
   $("memory-text").textContent = chat.mode === "reply"
     ? t("memoryReply")
-    : t("memoryConversation", { n: state.info.context });
+    : t("memoryConversation", { n: currentModel()?.context ?? 3 });
 
   const messages = $("messages");
   const chip = Object.assign(document.createElement("div"), { className: "day-chip", textContent: t("today") });
   const showModel = new Set(chat.messages.filter((m) => m.from === "bot").map((m) => m.model)).size > 1;
   messages.replaceChildren(chip, ...chat.messages.map((m, i) => messageElement(m, chat.messages[i - 1], showModel)));
-  if (chat.typing) messages.append(typingBubble());
+  if (chat.typing) messages.append(typingBubble(chat.typingMine));
   $("message-input").value = chat.draft;
+  $("continue-box").hidden = chat.mode !== "conversation";
   updateStatus();
   scrollDown();
 }
@@ -259,13 +278,18 @@ function updateStatus() {
   const chat = activeChat();
   if (!chat) return;
   const status = $("partner-status");
-  const typing = chat.typing && !state.loadingModel;
+  const typing = chat.typing && !chat.typingMine && !state.loadingModel;
   status.textContent = state.loadingModel ? t("modelLoading") : typing ? t("typing") : t("online");
   status.classList.toggle("typing", typing);
   $("chat-pane").classList.toggle("busy", chat.busy);
   const disabled = chat.busy || state.loadingModel;
   $("message-input").disabled = disabled;
   $("send-button").disabled = disabled;
+  const button = $("continue-button");
+  button.textContent = chat.continuing ? t("stop") : t("continue");
+  button.classList.toggle("danger", Boolean(chat.continuing));
+  button.disabled = chat.continuing ? chat.stopping : disabled || !turnsOf(chat).length;
+  $("continue-count").disabled = chat.busy;
 }
 
 function messageElement(message, previous, showModel) {
@@ -281,8 +305,9 @@ function messageElement(message, previous, showModel) {
     const model = state.info.models.find((m) => m.id === message.model);
     meta.append(Object.assign(document.createElement("span"), { className: "msg-model", textContent: modelName(model) }));
   }
+  if (message.auto) meta.append(Object.assign(document.createElement("span"), { className: "msg-model", textContent: t("autoTurn") }));
   meta.append(formatTime(message.time));
-  if (message.from === "you") {
+  if (message.from === "you" && !message.auto) {
     const ticks = Object.assign(document.createElement("span"), {
       className: `ticks${message.read ? " read" : ""}`, textContent: "\u2713\u2713",
     });
@@ -293,9 +318,10 @@ function messageElement(message, previous, showModel) {
   return bubble;
 }
 
-function typingBubble() {
+// `mine`: the model is writing your side (Continue in conversation mode).
+function typingBubble(mine = false) {
   const bubble = document.createElement("div");
-  bubble.className = "typing-bubble";
+  bubble.className = `typing-bubble${mine ? " mine" : ""}`;
   bubble.setAttribute("aria-label", t("typing"));
   bubble.append(...Array.from({ length: 3 }, () => document.createElement("span")));
   return bubble;
@@ -320,7 +346,7 @@ function push(chat, message) {
       document.querySelector(".typing-bubble")?.remove();
       const list = chat.messages;
       $("messages").append(messageElement(list.at(-1), list.at(-2), modelsAfter > 1));
-      if (chat.typing) $("messages").append(typingBubble());
+      if (chat.typing) $("messages").append(typingBubble(chat.typingMine));
       scrollDown();
     }
     updateStatus();
@@ -328,11 +354,12 @@ function push(chat, message) {
   renderSidebar();
 }
 
-function setTyping(chat, typing) {
+function setTyping(chat, typing, mine = false) {
   chat.typing = typing;
+  chat.typingMine = typing && mine;
   if (chat === activeChat()) {
     document.querySelector(".typing-bubble")?.remove();
-    if (typing) $("messages").append(typingBubble());
+    if (typing) $("messages").append(typingBubble(chat.typingMine));
     updateStatus();
     scrollDown();
   }
@@ -383,30 +410,10 @@ async function send(chat, text) {
   setTyping(chat, true);
   const started = performance.now();
   try {
-    let lines;
-    if (chat.mode === "reply") {
-      ({ lines } = await post("/api/reply", { model: model.id, category: chat.you, message: text }));
-    } else {
-      const history = chat.messages
-        .filter((m) => m.from === "you" || m.from === "bot")
-        .map((m) => ({ speaker: m.from === "you" ? chat.you : chat.partner, text: m.text }));
-      const { text: turn } = await post("/api/next", { model: model.id, history, speaker: chat.partner });
-      lines = turn ? [turn] : [];
-    }
-    if (!lines.length) lines = ["..."];
-
-    // The first line appears after a short beat; the rest arrive one by one with
-    // "typing..." in between, like a real burst of messages.
-    await sleep(Math.max(0, 600 - (performance.now() - started)));
-    for (const [i, line] of lines.entries()) {
-      if (i > 0) {
-        setTyping(chat, true);
-        await sleep(typingTime(line));
-      }
-      chat.typing = false;
-      push(chat, { from: "bot", text: line, model: model.id });
-      if (i < lines.length - 1) await sleep(250);
-    }
+    const lines = chat.mode === "reply"
+      ? (await post("/api/reply", { model: model.id, category: chat.you, message: text })).lines
+      : await nextTurn(chat, model, chat.partner);
+    await deliver(chat, lines, { from: "bot", model: model.id }, started);
   } catch (error) {
     chat.typing = false;
     push(chat, { from: "system", text: failure(error) });
@@ -415,6 +422,68 @@ async function send(chat, text) {
     setTyping(chat, false);
     poll();
     if (chat === activeChat()) $("message-input").focus();
+  }
+}
+
+// Conversation mode works in turns: messages in a row by one person are one turn.
+function turnsOf(chat) {
+  return chat.messages.filter((m) => m.from === "you" || m.from === "bot")
+    .map((m) => ({ speaker: m.from === "you" ? chat.you : chat.partner, text: m.text }));
+}
+
+// The next turn, as one or more messages, spoken by `speaker`. The server joins messages in a row into turns.
+async function nextTurn(chat, model, speaker) {
+  const history = turnsOf(chat).slice(-60);
+  return (await post("/api/next", { model: model.id, history, speaker })).lines;
+}
+
+// The first line appears after a short beat; the rest arrive one by one with
+// "typing..." in between, like a real burst of messages.
+async function deliver(chat, lines, message, started) {
+  if (!lines.length) lines = ["..."];
+  const mine = message.from === "you";
+  await sleep(Math.max(0, 600 - (performance.now() - started)));
+  for (const [i, line] of lines.entries()) {
+    if (i > 0) {
+      setTyping(chat, true, mine);
+      await sleep(typingTime(line));
+    }
+    chat.typing = false;
+    push(chat, { ...message, text: line });
+    if (i < lines.length - 1) await sleep(250);
+  }
+}
+
+// Continue (conversation mode): the model writes the next `count` turns, both sides, taking turns.
+async function continueChat(chat, count) {
+  const model = currentModel();
+  if (!model || chat.busy || state.loadingModel || !turnsOf(chat).length) return;
+  Object.assign(chat, { busy: true, continuing: true, stopping: false });
+  updateStatus();
+  if (chat.lastModel && chat.lastModel !== model.id) push(chat, { from: "divider", text: t("nowAnswering", { model: modelName(model) }) });
+  chat.lastModel = model.id;
+  if (model.kind !== "demo" && state.info.model_state === "unloaded" && !trainingRuns()) {
+    state.info.model_state = "loading";
+    renderModelStatus();
+  }
+  try {
+    for (let i = 0; i < count && !chat.stopping; i++) {
+      const speaker = turnsOf(chat).at(-1).speaker === chat.you ? chat.partner : chat.you;
+      const mine = speaker === chat.you;
+      setTyping(chat, true, mine);
+      const started = performance.now();
+      const lines = await nextTurn(chat, model, speaker);
+      await deliver(chat, lines, mine ? { from: "you", auto: true, read: true, model: model.id } : { from: "bot", model: model.id }, started);
+      setTyping(chat, false);
+      if (i < count - 1) await sleep(500);
+    }
+  } catch (error) {
+    chat.typing = false;
+    push(chat, { from: "system", text: failure(error) });
+  } finally {
+    Object.assign(chat, { busy: false, continuing: false, stopping: false });
+    setTyping(chat, false);
+    poll();
   }
 }
 
@@ -489,6 +558,7 @@ function changeLanguage(lang) {
   renderSidebar();
   renderPane();
   if (state.view === "train") renderTraining(state.info.training, { form: true });
+  if (state.view === "chats") renderChats();
 }
 
 // --- Status polling ------------------------------------------------------------------------
@@ -534,8 +604,20 @@ $("composer").addEventListener("submit", (event) => {
   chat.draft = "";
   send(chat, text);
 });
+$("continue-button").addEventListener("click", () => {
+  const chat = activeChat();
+  if (!chat) return;
+  if (chat.continuing) {
+    chat.stopping = true;  // stops after the turn being written
+    updateStatus();
+  } else {
+    continueChat(chat, Number($("continue-count").value));
+  }
+});
 $("back-button").addEventListener("click", closePane);
 $("train-close").addEventListener("click", closePane);
+$("chats-close").addEventListener("click", closePane);
+$("chats-button").addEventListener("click", () => (state.view === "chats" ? closePane() : openChatsPane()));
 $("train-button").addEventListener("click", () => (state.view === "train" ? closePane() : openTrainPane()));
 $("clear-button").addEventListener("click", () => {
   const chat = activeChat();
@@ -553,7 +635,7 @@ for (const button of document.querySelectorAll(".lang-toggle button")) {
 document.addEventListener("keydown", (event) => {
   if ($("shell").hidden) return;
   const items = [...document.querySelectorAll(".chat-item")];
-  if (event.key === "Escape" && (state.activeKey || state.view === "train")) {
+  if (event.key === "Escape" && (state.activeKey || state.view === "train" || state.view === "chats")) {
     closePane();
   } else if (event.altKey && (event.key === "ArrowDown" || event.key === "ArrowUp") && items.length) {
     // Alt+Up/Down: previous or next chat, from anywhere.
@@ -580,6 +662,7 @@ async function init() {
   drawIcon($("send-icon"), "send", { scale: 2, color: "#fbf7ec" });
   drawIcon($("back-icon"), "back", { scale: 3 });
   drawIcon($("train-back-icon"), "back", { scale: 3 });
+  drawIcon($("chats-back-icon"), "back", { scale: 3 });
   drawIcon($("trash-icon"), "trash", { scale: 3 });
   drawIcon($("lock-icon"), "lock", { scale: 2, color: "#627069" });
   $("messages").style.backgroundImage = `url(${makeWallpaper()})`;
@@ -604,6 +687,7 @@ async function init() {
   document.title = info.demo ? "Doppelbot (demo)" : `${info.bot_name} \u00b7 Doppelbot`;
   drawSprite($("bot-avatar-side"), sprite(info.bot_name, true), 3);
   initTraining({ post, onStatus: onTrainingStatus, useModel });
+  initChats({ post, onChanged: chatsChanged, openTraining: openTrainPane });
   show("shell");
   renderSidebar();
   renderPane();

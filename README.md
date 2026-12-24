@@ -11,7 +11,9 @@ messages the way you do**: same length, same slang, same sense of humor. It trai
 It also tests whether the model picks up your personality: you, your Doppelbot and plain
 Llama 3 all take the same Big Five test, and the scores are compared.
 
-![The Doppelbot chat window in demo mode: the bot answers a friend's messages in short WhatsApp-style replies while the next one is being typed](assets/app.png)
+![The Doppelbot chat window in use: switching the language, chatting as a friend, an unread reply in another chat, training a new model with its loss curve, switching to it, and conversation mode](assets/demo.gif)
+
+<sub>Demo mode: canned replies, made-up chats and a simulated training run, sped up 3×. No model or GPU involved.</sub>
 
 Built for the Natural Language Processing course at UFRGS (2025). Code by Augusto Mattei
 Grohmann. Report by Augusto Mattei Grohmann, Rodrigo Brock, Artur Miozzo and João Pedro Alves
@@ -52,9 +54,9 @@ Reference data: 103 chats → 32,938 pairs. One epoch takes about 6 hours on an 
 |---|---|---|
 | Learns | how *you* reply to a message | how a two-person dialogue continues |
 | Input | one message from a contact | the last 3 turns, as `Name: text` |
-| Output | your reply | the next turn, whoever says it |
+| Output | your reply | the next turn, whoever says it (one or more messages) |
 | Data | many chats, grouped by relationship | one or more chats between the same two people |
-| Memory | none: each message is answered on its own | the last 10 turns |
+| Memory | none: each message is answered on its own | the last 3 turns, as in training |
 
 ### Evaluation
 
@@ -142,7 +144,7 @@ uv run python -m unittest discover tests    # optional: parser tests, no GPU nee
 
 **1. Export your chats.** In WhatsApp: *chat → More → Export chat → Without media*. Put the
 files in one folder per relationship type, as they come: Android gives a `.txt`, iPhone a
-`.zip`.
+`.zip`. The web app's *Training chats* screen does this for you (see step 4).
 
 ```
 data/raw/
@@ -190,13 +192,20 @@ uv run doppelbot-chat --category Amigo      # or in the terminal
   Nothing touches the GPU until you press *Load* or send a message; after that, switching
   models only swaps the LoRA adapters, so it takes seconds, and the chat marks where the new
   model takes over. *Free GPU* unloads it again.
-- **Modes.** Tabs switch between reply mode and conversation mode. Until a conversation model
-  is trained, conversation mode uses a demo model with canned replies.
+- **Modes.** Tabs switch between reply mode and conversation mode. In conversation mode you play
+  one side and the model the other; *Continue* lets the model write the next 1, 3, 5 or 10
+  turns for both sides (*Stop* ends it early), and the turns it writes for you are labelled.
+  Until a conversation model is trained, conversation mode uses a demo model with canned replies.
 - **Training.** *Train a model* runs the whole pipeline for either mode (pick your name, or a
   chat and its two speakers), with live progress, time left and the loss curve. The run is a
   separate process: closing the window does not stop it, and *Stop* / *Resume* continue from
   the last checkpoint. Each run keeps its own datasets in `data/runs/<run>/`, so a new run
   never changes the data of one waiting to be resumed.
+- **Training chats.** Lists the chats in `data/raw/` by category, with message counts and dates.
+  Drop in an export (`.txt` or `.zip`) to see who is in it, how many messages and which
+  language it has, then file it under an existing or a new category. Chats can also be moved
+  between categories or removed; a removed file goes to `data/removed/`, nothing is deleted.
+  Changes apply to the next training run, and a new category shows up as a persona right away.
 
 The server only listens on your own machine.
 
@@ -237,13 +246,13 @@ doppelbot/
   model.py, prompts.py   model loading, generation, prompts
   data/                  anonymize → build_reply_pairs / build_conversation_windows → build_instruct
   train.py               QLoRA fine-tuning
-  web/                   browser app: chat, model switching, training (local server + pixel page)
+  web/                   browser app: chat, model switching, training, training chats (local server + pixel page)
   jobs.py                runs a training job in the background (used by the web app)
   chat.py, converse.py   terminal chat
   eval/                  style metrics, personality test, answer scoring, Big Five report
 assets/                  IPIP-NEO-120 items (Portuguese) and scoring key
 examples/                persona templates (Portuguese, English)
-tests/                   parser tests on made-up exports
+tests/                   parser and chat-library tests on made-up exports
 scripts/                 end-to-end pipelines
 ```
 
@@ -251,6 +260,8 @@ scripts/                 end-to-end pipelines
 
 - **No memory in reply mode.** The model was trained on single message → reply pairs, so it
   never sees earlier messages in the chat.
+- **Short memory in conversation mode.** The model sees as many turns as its training examples
+  had (3 by default, `--window` when building the data), and drifts in long conversations.
 - **Anonymization covers sender names only.** Names and other details *inside* messages stay in
   the training data, so the adapters can reproduce them. Keep your adapters private.
 - **Private data stays local.** `data/` and `outputs/` are gitignored: chats, the persona file,

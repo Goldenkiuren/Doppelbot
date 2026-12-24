@@ -31,6 +31,7 @@ CONVERSATION_DIR = DATA_DIR / "conversation"
 CONVERSATION_WINDOWS_FILE = CONVERSATION_DIR / "windows.jsonl"
 CONVERSATION_TRAIN_FILE = CONVERSATION_DIR / "instruct_train.jsonl"
 CONVERSATION_TEST_FILE = CONVERSATION_DIR / "instruct_test.jsonl"
+REMOVED_CHATS_DIR = DATA_DIR / "removed"         # chats removed in doppelbot-web (never deleted)
 RUNS_DATA_DIR = DATA_DIR / "runs"               # <run name>/: datasets of runs started from doppelbot-web
 
 # --- Generated artifacts (gitignored) --------------------------------------

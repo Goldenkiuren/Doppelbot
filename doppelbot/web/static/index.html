@@ -48,6 +48,9 @@
           </div>
           <p class="demo-chip" id="demo-chip" data-i18n="demoNotice" hidden></p>
           <p class="mode-help" id="mode-help"></p>
+          <button type="button" class="train-button" id="chats-button">
+            <span class="train-button-text" data-i18n="chatsButton"></span>
+          </button>
           <button type="button" class="train-button" id="train-button">
             <span class="train-button-text" id="train-button-text"></span>
             <span class="train-strip" id="train-strip" hidden><span id="train-strip-fill"></span></span>
@@ -83,6 +86,17 @@
           </div>
         </div>
 
+        <div class="train-pane" id="chats-pane" hidden>
+          <header class="chat-header">
+            <button type="button" class="icon-button" id="chats-close" data-i18n-title="back"><canvas id="chats-back-icon"></canvas></button>
+            <div class="contact-info">
+              <div class="contact-name" data-i18n="chatsTitle"></div>
+              <div class="contact-status" data-i18n="chatsSubtitle"></div>
+            </div>
+          </header>
+          <div class="train-body" id="chats-body"></div>
+        </div>
+
         <div class="chat-pane" id="chat-pane" hidden>
           <header class="chat-header">
             <button type="button" class="icon-button back-button" id="back-button" data-i18n-title="back"><canvas id="back-icon"></canvas></button>
@@ -108,6 +122,15 @@
 
           <form class="composer" id="composer" autocomplete="off">
             <input id="message-input" type="text" maxlength="2000" data-i18n-placeholder="placeholder">
+            <span class="continue-box" id="continue-box" hidden>
+              <select id="continue-count" class="small-select" data-i18n-title="continueCount">
+                <option value="1" data-i18n="turns1"></option>
+                <option value="3" data-i18n="turns3" selected></option>
+                <option value="5" data-i18n="turns5"></option>
+                <option value="10" data-i18n="turns10"></option>
+              </select>
+              <button id="continue-button" type="button" class="pixel-button" data-i18n-title="continueHelp"></button>
+            </span>
             <button id="send-button" type="submit" class="send-button" data-i18n-title="send"><canvas id="send-icon"></canvas></button>
           </form>
         </div>

@@ -151,6 +151,17 @@ class Trainer:
         job = self.job()
         return bool(job and job["state"] in ("starting", "running"))
 
+    def preparing(self) -> bool:
+        """A run is in its data steps, reading data/raw: the chats must not change under it."""
+        job = self.job()
+        if not job or job["state"] not in ("starting", "running"):
+            return False
+        steps, stage = job["steps"], job.get("stage", 0)
+        return stage < len(steps) and steps[stage]["key"] != "train"
+
+    def chats_changed(self) -> None:
+        self._options = None  # the training form lists the chats again
+
     def options(self) -> dict:
         if self._options is None:
             self._options = chat_options()
@@ -333,8 +344,9 @@ class DemoTrainer:
 
     TOTAL = 120
 
-    def __init__(self, on_finished):
+    def __init__(self, on_finished, chats=None):
         self.on_finished = on_finished
+        self.chats = chats  # a DemoChatLibrary: the form offers its made-up chats, never data/raw
         self.state = None
         self.stop_flag = threading.Event()
         self.runs = 0
@@ -343,11 +355,17 @@ class DemoTrainer:
         return bool(self.state and self.state["state"] == "running")
 
     def options(self) -> dict:
-        options = chat_options()
-        if not options["chats"]:
-            options = {"persona": True, "reply_authors": ["Você"],
-                       "chats": [{"path": "Amigo/Conversa de exemplo.txt", "authors": ["Ana", "Bruno"]}]}
-        return options
+        chats = [chat for category in self.chats.listing()["categories"] for chat in category["chats"]] \
+            if self.chats else []
+        return {"persona": True, "reply_authors": ["Você"],
+                "chats": [{"path": c["path"], "authors": c["authors"]} for c in chats]
+                or [{"path": "Amigo/Conversa de exemplo.txt", "authors": ["Ana", "Bruno"]}]}
+
+    def preparing(self) -> bool:
+        return bool(self.busy() and self.state["stages"][self.state["stage"]] != "train")
+
+    def chats_changed(self) -> None:
+        pass
 
     def status(self) -> dict:
         return {"job": dict(self.state) if self.state else None, "resumable": []}

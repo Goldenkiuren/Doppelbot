@@ -426,6 +426,15 @@ code { background: rgba(0, 0, 0, 0.25); padding: 0 6px; }
 .send-button:hover:not(:disabled) { background: #46d67b; }
 .send-button:active:not(:disabled) { box-shadow: var(--border-thin), inset 3px 3px 0 0 var(--green-dark); }
 .send-button:disabled, .composer input:disabled { opacity: 0.55; cursor: wait; }
+/* Conversation mode: let the model write the next turns, both sides. */
+.continue-box { display: flex; align-items: center; gap: 8px; }
+.continue-box[hidden] { display: none; }
+.continue-box .small-select { width: auto; padding: 8px 6px; font-size: 14px; }
+.continue-box .pixel-button { padding: 8px 12px; }
+.typing-bubble.mine { align-self: flex-end; background: var(--bubble-you); }
+@media (max-width: 760px) {
+  .continue-box .small-select { display: none; }
+}
 
 /* --- Model status and training button (sidebar) ----------------------------- */
 .model-status { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); min-height: 26px; }
@@ -597,4 +606,40 @@ code { background: rgba(0, 0, 0, 0.25); padding: 0 6px; }
   .contact-you > span:first-child { display: none; }
   .messages { padding: 14px 4%; }
   .msg { max-width: 86%; }
+}
+
+/* Training chats screen: built from the training screen's cards, fields and buttons. */
+.drop-zone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 64px;
+  padding: 12px;
+  text-align: center;
+  font-size: 15px;
+  color: var(--muted);
+  background: var(--paper);
+  outline: 3px dashed var(--teal);
+  outline-offset: -6px;
+  cursor: pointer;
+}
+.drop-zone:hover, .drop-zone.over { background: var(--selected); color: var(--ink); }
+.chat-summary { display: flex; flex-direction: column; gap: 3px; font-size: 15px; }
+.chat-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.chat-rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; font-size: 15px; }
+.chat-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-row-actions { display: flex; gap: 8px; }
+.small-select {
+  width: 150px;
+  padding: 3px 6px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--panel);
+  border: 0;
+  border-radius: 0;
+  box-shadow: var(--border-thin);
+}
+@media (max-width: 760px) {
+  .chat-rows li { grid-template-columns: 1fr; gap: 4px; }
 }

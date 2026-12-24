@@ -121,6 +121,22 @@ extraversion, while its replies run about six times longer than the author's. Th
 baseline had no persona prompt, so this run does not separate what fine-tuning adds from what
 the prompt alone does; the current evaluation adds Llama 3 with the persona prompt for that.
 
+### An example
+
+The same message sent to two models in reply mode. These are real outputs of the current code,
+from a model trained on one friend's chat (about 5,000 examples). Replies are sampled, so they
+vary from run to run.
+
+**Message:** "viu que o show foi cancelado?" *(did you see the show got cancelled?)*
+
+| Llama 3 with the persona prompt | Doppelbot trained on one friend's chat |
+|---|---|
+| "Ahhh! Sim, eu vi! Eu estava esperando para ver a próxima temporada desse show, mas parece que foi cortado pela rede... É sempre triste quando isso acontece. Mas vamos falar sobre algo melhor - você tem alguma sugestão de novo show ou série que devemos assistir?!" | "Sim"<br><br>"Não sei pq mas parece ser verdade" |
+| *Ahhh! Yes, I saw it! I was waiting for the next season of that show, but it looks like the network cut it... It's always sad when that happens. But let's talk about something better - do you have any suggestion for a new show or series we should watch?!* | *Yes*<br><br>*Don't know why but it seems to be true* |
+
+The Doppelbot answers in two short messages, while plain Llama 3 writes a paragraph and
+changes the subject.
+
 ## Getting started
 
 ### Requirements

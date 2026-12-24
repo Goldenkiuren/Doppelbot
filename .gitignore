@@ -1,46 +1,13 @@
-# Ignorar pastas de ambiente virtual do Python
-venv/
+# Python
 .venv/
-env/
+venv/
+__pycache__/
+*.py[cod]
 .env
 
-# Ignorar caches e arquivos compilados do Python
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-
-# Ignorar pastas com dados brutos pessoais e processados
-# A barra no final garante que estamos ignorando a pasta inteira
-conversas_originais/
-conversas_padronizadas/
-descricao.txt
-# Ignorar arquivos de saída do processamento (datasets e logs)
-# O asterisco (*) serve como um coringa para qualquer nome
+# Private data: chat exports, anonymized chats, persona, datasets. Never commit.
+/data/
 *.jsonl
 
-dataset_processado.txt
-dataset_final.txt
-dataset_final.jsonl
-descartados_log.txt
-dataset_instruct.jsonl
-distribuicao_tokens_zoom.png
-results
-# Exceção para o README, caso você queira que ele seja incluído
-# Se o seu README for .txt, descomente a linha abaixo. Se for .md, já está seguro.
-# !README.txt
-doppelbot-llama3-8b-instruct-adapters
-respostas_bot.txt
-
-analise_resultados.txt
-big_five_scores
-big_five_scores1
-big_five_scores2
-big_five_scores3
-
-graficos
-
-analise_big_five_resultados.txt
-analise_big_five_resultadosAugusto.txt
-analise_big_five_resultadosJoão.txt
-analise_big_five_resultadosArtur.txt
+# Generated: adapters, checkpoints, evaluation outputs
+/outputs/

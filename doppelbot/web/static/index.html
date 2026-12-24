@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Doppelbot</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main id="app">
+    <section id="loading-screen" class="screen">
+      <canvas class="pixel-title" data-text="DOPPELBOT" data-scale="6"></canvas>
+      <p class="blink-text" data-i18n="loading"></p>
+      <p class="note" id="loading-note"></p>
+    </section>
+
+    <section id="error-screen" class="screen" hidden>
+      <canvas class="pixel-title" data-text="OFFLINE" data-scale="6"></canvas>
+      <p class="lead" id="error-text"></p>
+      <p class="note" id="error-note"></p>
+    </section>
+
+    <div id="shell" class="shell" hidden>
+      <aside class="sidebar" aria-label="Doppelbot">
+        <header class="side-header">
+          <canvas class="avatar" id="bot-avatar-side"></canvas>
+          <canvas class="pixel-title side-title" data-text="DOPPELBOT" data-scale="3" data-color="#12806e" data-shadow="#0b4f47"></canvas>
+          <div class="lang-toggle" role="group" data-i18n-title="language">
+            <button type="button" data-lang="pt">PT</button>
+            <button type="button" data-lang="en">EN</button>
+          </div>
+        </header>
+
+        <div class="side-controls">
+          <div class="tabs" role="tablist">
+            <button type="button" role="tab" class="tab" data-mode="reply" data-i18n="modeReply"></button>
+            <button type="button" role="tab" class="tab" data-mode="conversation" data-i18n="modeConversation"></button>
+          </div>
+          <label class="model-picker">
+            <span data-i18n="model"></span>
+            <select id="model-select"></select>
+          </label>
+          <div class="model-status" id="model-status">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span class="model-status-text" id="model-status-text"></span>
+            <button type="button" class="small-button" id="model-action" hidden></button>
+          </div>
+          <p class="demo-chip" id="demo-chip" data-i18n="demoNotice" hidden></p>
+          <p class="mode-help" id="mode-help"></p>
+          <button type="button" class="train-button" id="train-button">
+            <span class="train-button-text" id="train-button-text"></span>
+            <span class="train-strip" id="train-strip" hidden><span id="train-strip-fill"></span></span>
+          </button>
+        </div>
+
+        <ul class="chat-list" id="chat-list" role="listbox"></ul>
+
+        <footer class="side-footer">
+          <canvas id="lock-icon"></canvas>
+          <span data-i18n="privacy"></span>
+        </footer>
+      </aside>
+
+      <section class="chat" aria-live="polite">
+        <div class="chat-empty" id="chat-empty">
+          <canvas class="pixel-title" data-text="DOPPELBOT" data-scale="5" data-color="#12806e" data-shadow="#0b4f47"></canvas>
+          <p class="lead" data-i18n="emptyTitle"></p>
+          <p class="note" data-i18n="emptyText"></p>
+        </div>
+
+        <div class="train-pane" id="train-pane" hidden>
+          <header class="chat-header">
+            <button type="button" class="icon-button" id="train-close" data-i18n-title="back"><canvas id="train-back-icon"></canvas></button>
+            <div class="contact-info">
+              <div class="contact-name" data-i18n="trainTitle"></div>
+              <div class="contact-status" data-i18n="trainSubtitle"></div>
+            </div>
+          </header>
+          <div class="train-body">
+            <div id="train-progress"></div>
+            <div id="train-form"></div>
+          </div>
+        </div>
+
+        <div class="chat-pane" id="chat-pane" hidden>
+          <header class="chat-header">
+            <button type="button" class="icon-button back-button" id="back-button" data-i18n-title="back"><canvas id="back-icon"></canvas></button>
+            <canvas class="avatar" id="partner-avatar"></canvas>
+            <div class="contact-info">
+              <div class="contact-name" id="partner-name"></div>
+              <div class="contact-status" id="partner-status"></div>
+            </div>
+            <div class="contact-you">
+              <span data-i18n="youAre"></span>
+              <canvas class="avatar small" id="you-avatar"></canvas>
+              <span class="contact-you-name" id="you-name"></span>
+            </div>
+            <button type="button" class="icon-button" id="clear-button" data-i18n-title="clear"><canvas id="trash-icon"></canvas></button>
+          </header>
+
+          <div class="memory-banner" role="note">
+            <span class="memory-icon" aria-hidden="true">!</span>
+            <span id="memory-text"></span>
+          </div>
+
+          <div class="messages" id="messages"></div>
+
+          <form class="composer" id="composer" autocomplete="off">
+            <input id="message-input" type="text" maxlength="2000" data-i18n-placeholder="placeholder">
+            <button id="send-button" type="submit" class="send-button" data-i18n-title="send"><canvas id="send-icon"></canvas></button>
+          </form>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -1,5 +1,7 @@
 # Doppelbot
 
+*[Leia em português](README.pt-BR.md)*
+
 [![Python 3.10–3.12](https://img.shields.io/badge/python-3.10%E2%80%933.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![CUDA](https://img.shields.io/badge/GPU-NVIDIA%20CUDA-76B900?logo=nvidia&logoColor=white)](#requirements)
 [![Llama 3 + QLoRA](https://img.shields.io/badge/model-Llama%203%208B%20%2B%20QLoRA-0467DF?logo=meta&logoColor=white)](#how-it-works)
